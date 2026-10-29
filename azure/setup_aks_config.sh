@@ -12,6 +12,7 @@ usage() {
   echo "  -g, --resource-group RESOURCE_GROUP  Specify the resource group"
   echo "  -c, --cluster-name CLUSTER_NAME      Specify the AKS cluster name"
   echo
+  echo "  -a, --admin             Setup kubeconfig with admin access"
   echo "  -f, --force             Don't skip existing kubeconfig files"
   echo "  -h, --help              Show this help message and exit"
   echo "  -n, --dry-run           Show what would be run without executing it"
@@ -31,12 +32,16 @@ usage() {
   echo "will also convert the kubeconfig to use azurecli authentication,"
   echo "which lets you run 'az login' to authenticate to the cluster and not"
   echo "have to copy and paste a device code into the browser."
+  echo
+  echo "Admin mode will set up the kubeconfig to use admin access, and will"
+  echo "create a kubeconfig file with '-admin' suffix."
   exit 1
 }
 
 DRY_RUN=
 DONT_CONVERT_KUBECONFIG=
 FORCE=
+ADMIN_MODE=
 
 while [[ "$1" == -* ]]; do
     case "$1" in
@@ -45,6 +50,10 @@ while [[ "$1" == -* ]]; do
             ;;
         --dry-run|-n)
             DRY_RUN=1
+            shift
+            ;;
+        --admin|-a)
+            ADMIN_MODE=1
             shift
             ;;
         --force|-f)
@@ -80,7 +89,12 @@ setup_aks_config() {
     local RESOURCE_GROUP="$3"
     echo "## Setting up kubeconfig for cluster: $CLUSTER_NAME"
 
-    export KUBECONFIG="$HOME/.kube/$CLUSTER_NAME.config"
+    SUFFIX=""
+    if [[ -n "$ADMIN_MODE" ]]; then
+        SUFFIX="-admin"
+    fi
+    export KUBECONFIG="$HOME/.kube/$CLUSTER_NAME$SUFFIX.config"
+
 
     if [[ -z "$FORCE" && -f "$KUBECONFIG" ]]; then
         echo "Kubeconfig file $KUBECONFIG already exists, skipping."
@@ -96,10 +110,19 @@ setup_aks_config() {
         --file "$KUBECONFIG"
     )
 
+    if [[ -n "$ADMIN_MODE" ]]; then
+        CMD+=(--admin)
+    fi
+
     if [[ -n "$DRY_RUN" ]]; then
         echo "${CMD[@]}"
     else
         "${CMD[@]}"
+    fi
+
+    if [[ $? -ne 0 ]]; then
+        echo "## Failed to get kubeconfig for cluster: $CLUSTER_NAME"
+        return 1
     fi
 
     if [[ -z "$DONT_CONVERT_KUBECONFIG" ]]; then
